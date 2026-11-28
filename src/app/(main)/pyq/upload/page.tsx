@@ -39,6 +39,7 @@ export default function PYQUploadPage() {
   const [formError, setFormError] = useState<string | null>(null)
 
   const fileInputRef = useRef<HTMLInputElement>(null)
+  const draftRestoredRef = useRef(false)
   const studentDept = (profile?.department || '').trim()
 
   // 1. Restore saved draft on mount (survives any aggressive OS kills)
@@ -55,10 +56,12 @@ export default function PYQUploadPage() {
         if (d.uploadMode) setUploadMode(d.uploadMode)
       }
     } catch {}
+    draftRestoredRef.current = true
   }, [])
 
-  // 2. Persist draft on every keystroke
+  // 2. Persist draft on every keystroke (only after initial restore so we never wipe saved drafts on mount)
   useEffect(() => {
+    if (!draftRestoredRef.current) return
     try {
       localStorage.setItem(
         'unigram_pyq_draft',

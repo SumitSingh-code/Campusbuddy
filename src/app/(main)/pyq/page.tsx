@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect, Suspense } from 'react'
+import { useState, useEffect, useRef, Suspense } from 'react'
 import Link from 'next/link'
 import { useSearchParams } from 'next/navigation'
 import {
@@ -49,51 +49,60 @@ function PYQContent() {
   const searchParams = useSearchParams()
   const { user, profile, isAdmin } = useAuth()
 
+  const urlDept = searchParams?.get('dept') || ''
+  const urlSem = searchParams?.get('sem') || ''
+  const urlUploaded = searchParams?.get('uploaded') || ''
+  const urlToken = searchParams?.get('_t') || ''
+
   const [files, setFiles] = useState<PYQFile[]>([])
   const [loading, setLoading] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
   const [fetchError, setFetchError] = useState<string | null>(null)
 
-  // Filters
-  const [filterDept, setFilterDept] = useState<string>('All')
-  const [filterSem, setFilterSem] = useState<string>('All')
+  const studentDept = (profile?.department || '').trim()
+
+  // Filters — initialized cleanly from URL params or user role so we don't double-fetch or overwrite user choices
+  const [filterDept, setFilterDept] = useState<string>(() => {
+    if (urlDept) return urlDept
+    if (!isAdmin && studentDept) return studentDept
+    return 'All'
+  })
+  const [filterSem, setFilterSem] = useState<string>(() => urlSem || 'All')
   const [filterMyUploads, setFilterMyUploads] = useState<boolean>(false)
   const [searchInput, setSearchInput] = useState<string>('')
   const [searchQuery, setSearchQuery] = useState<string>('')
 
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null)
 
-  const studentDept = (profile?.department || '').trim()
+  const userInteractedDeptRef = useRef(Boolean(urlDept))
+  const lastUrlTokenRef = useRef<string>('')
+  const requestSeqRef = useRef(0)
 
-  // 1. Sync from URL search params on mount (e.g. returning from /pyq/upload)
+  // 1. Sync only when returning from /pyq/upload with explicit URL params (or once if studentDept loads async)
   useEffect(() => {
-    const urlDept = searchParams?.get('dept')
-    const urlSem = searchParams?.get('sem')
-    const uploaded = searchParams?.get('uploaded')
-
-    if (urlDept) {
+    if (urlDept && urlToken !== lastUrlTokenRef.current) {
+      lastUrlTokenRef.current = urlToken
+      userInteractedDeptRef.current = true
       setFilterDept(urlDept)
-    } else if (!isAdmin && studentDept) {
+      if (urlSem) setFilterSem(urlSem)
+      if (urlUploaded === '1') {
+        toast.success('Your question paper is live in the catalog below! 📄✨')
+      }
+      return
+    }
+
+    if (!userInteractedDeptRef.current && !isAdmin && studentDept) {
       setFilterDept(studentDept)
-    } else {
-      setFilterDept('All')
     }
+  }, [urlDept, urlSem, urlUploaded, urlToken, studentDept, isAdmin])
 
-    if (urlSem) {
-      setFilterSem(urlSem)
-    }
-
-    if (uploaded === '1') {
-      toast.success('Your question paper is live in the catalog below! 📄✨')
-    }
-  }, [searchParams, studentDept, isAdmin])
-
-  // 2. Fetch PYQ files whenever department, semester, or my_uploads changes
+  // 2. Fetch PYQ files whenever department, semester, my_uploads, or upload redirect token changes
   useEffect(() => {
     loadFiles()
-  }, [filterDept, filterSem, filterMyUploads])
+  }, [filterDept, filterSem, filterMyUploads, urlToken])
 
   async function loadFiles(searchOverride?: string, isManualRefresh = false) {
+    const seq = ++requestSeqRef.current
     if (isManualRefresh) setRefreshing(true)
     else setLoading(true)
     setFetchError(null)
@@ -105,8 +114,9 @@ function PYQContent() {
 
       if (filterMyUploads) {
         params.set('my_uploads', '1')
-      } else if (filterDept && filterDept !== 'All') {
-        params.set('department', filterDept)
+      } else {
+        // Always send department explicitly (including 'All') so backend respects student browsing all streams
+        params.set('department', filterDept || 'All')
       }
 
       if (filterSem !== 'All') {
@@ -120,18 +130,22 @@ function PYQContent() {
 
       const qString = params.toString() ? `?${params}` : ''
       const res = await api.get<{ data: PYQFile[] }>(`/pyq${qString}`)
+      if (seq !== requestSeqRef.current) return
       setFiles(res.data || [])
       if (isManualRefresh) {
         toast.success('Question papers refreshed!')
       }
     } catch (e: unknown) {
+      if (seq !== requestSeqRef.current) return
       console.error('[pyq-load-error]', e)
       const msg = (e as Error)?.message || 'Failed to fetch question papers'
       setFetchError(msg)
       toast.error(msg)
     } finally {
-      setLoading(false)
-      setRefreshing(false)
+      if (seq === requestSeqRef.current) {
+        setLoading(false)
+        setRefreshing(false)
+      }
     }
   }
 
@@ -266,7 +280,10 @@ function PYQContent() {
                 <button
                   key={d}
                   className={`pyq-dept-chip ${filterDept === d ? 'active' : ''}`}
-                  onClick={() => setFilterDept(d)}
+                  onClick={() => {
+                    userInteractedDeptRef.current = true
+                    setFilterDept(d)
+                  }}
                 >
                   {d} {isUserDept && d !== 'All' ? '★' : ''}
                 </button>
@@ -337,7 +354,7 @@ function PYQContent() {
           {filterDept !== 'All' && !filterMyUploads && (
             <span className="pyq-filter-tag">
               Dept: {filterDept}
-              <button onClick={() => setFilterDept('All')}><X size={12} /></button>
+              <button onClick={() => { userInteractedDeptRef.current = true; setFilterDept('All') }}><X size={12} /></button>
             </span>
           )}
           {filterSem !== 'All' && (
@@ -357,6 +374,7 @@ function PYQContent() {
             onClick={() => {
               handleClearSearch()
               setFilterSem('All')
+              userInteractedDeptRef.current = true
               setFilterDept('All')
               setFilterMyUploads(false)
             }}
@@ -411,10 +429,13 @@ function PYQContent() {
             {filterDept !== 'All' && (
               <button
                 className="pyq-reset-btn"
-                onClick={() => setFilterDept('All')}
+                onClick={() => {
+                  userInteractedDeptRef.current = true
+                  setFilterDept('All')
+                }}
                 style={{ background: 'var(--accent)', color: 'var(--bg)', border: 'none', fontWeight: 700 }}
               >
-                Browse All Departments ({files.length} available)
+                Browse All Departments
               </button>
             )}
             {(searchQuery || filterSem !== 'All') && (
@@ -497,6 +518,7 @@ function PYQContent() {
 
       {confirmDelete && (
         <ConfirmDialog
+          title="Delete Question Paper"
           message="Delete this question paper? This cannot be undone."
           confirmLabel="Delete"
           onConfirm={handleDelete}

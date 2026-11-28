@@ -220,8 +220,10 @@ app.post('/api/upload/sign', async (req, res) => {
                  : safeFolder === 'notes' ? 'notes-files'
                  : 'unigram';
 
-    const extFromName = (fileName || '').split('.').pop()?.toLowerCase();
-    const ext = extFromName || (safeFolder === 'pyq' ? 'pdf' : 'jpg');
+    const rawExt = (fileName || '').includes('.') ? (fileName || '').split('.').pop()?.toLowerCase() : '';
+    const cleanExt = rawExt && /^[a-z0-9]{1,8}$/.test(rawExt) ? rawExt : '';
+    const mimeExt = mime && mime.includes('pdf') ? 'pdf' : mime && mime.includes('png') ? 'png' : mime && mime.includes('webp') ? 'webp' : '';
+    const ext = cleanExt || mimeExt || (safeFolder === 'pyq' ? 'pdf' : 'jpg');
     const randomSuffix = Math.random().toString(36).slice(2, 8);
     const path = `${safeFolder}/${req.profile.id}/${Date.now()}_${randomSuffix}.${ext}`;
 

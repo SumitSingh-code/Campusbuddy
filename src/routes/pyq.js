@@ -35,20 +35,22 @@ router.get('/', async (req, res) => {
       my_uploads  = '',
       uploader_id = '',
       page        = 1,
-      limit       = 20,
+      limit       = 50,
     } = req.query;
 
     const isAdmin = ['moderator', 'super_admin'].includes(req.profile.role);
     const userDept = (req.profile.department || '').trim();
 
-    const pageNum  = Math.max(1, parseInt(page));
-    const pageSize = Math.min(50, Math.max(1, parseInt(limit)));
+    const pageNum  = Math.max(1, parseInt(page) || 1);
+    const pageSize = Math.min(50, Math.max(1, parseInt(limit) || 50));
     const offset   = (pageNum - 1) * pageSize;
 
-    // Respect user-selected department filter; if omitted, default to user's registered department
+    // Respect explicit department selection (including 'All').
+    // Only default to user's department if department param was omitted entirely.
+    const hasDeptParam = department !== '' || dept !== '';
     let requestedDept = (department || dept || '').trim();
     let effectiveDept = requestedDept;
-    if (!effectiveDept && !isAdmin && userDept) {
+    if (!hasDeptParam && !isAdmin && userDept) {
       effectiveDept = userDept;
     }
 
@@ -152,8 +154,8 @@ router.post('/', async (req, res) => {
     if (!safeSubject) return res.status(400).json({ error: 'Subject is required' });
     if (!safeDept)    return res.status(400).json({ error: 'Department is required' });
     if (!file_url?.trim()) return res.status(400).json({ error: 'file_url is required' });
-    if (isNaN(safeYear) || safeYear < 1990 || safeYear > new Date().getFullYear() + 2) {
-      return res.status(400).json({ error: 'Please enter a valid exam year' });
+    if (isNaN(safeYear) || safeYear < 2000 || safeYear > 2100) {
+      return res.status(400).json({ error: 'Please enter a valid exam year (2000-2100)' });
     }
 
     const semPrefix = safeSem && safeSem >= 1 && safeSem <= 8 ? `[Sem ${safeSem}] ` : '';
@@ -161,6 +163,7 @@ router.post('/', async (req, res) => {
     if (semPrefix && !finalTitle.includes(`Sem ${safeSem}`)) {
       finalTitle = `${semPrefix}${finalTitle}`;
     }
+    finalTitle = finalTitle.slice(0, 200);
 
     const { data: row, error } = await supabaseAdmin
       .from('pyq_files')
