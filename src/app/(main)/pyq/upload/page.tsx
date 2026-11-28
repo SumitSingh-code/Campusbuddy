@@ -575,6 +575,7 @@ export default function PYQUploadPage() {
         .pyq-up-file-selected {
           position: relative;
           z-index: 6;
+          pointer-events: none; /* let taps reach the file input underneath */
           width: 100%;
           display: flex;
           flex-direction: column;
@@ -635,6 +636,7 @@ export default function PYQUploadPage() {
           cursor: pointer;
           flex-shrink: 0;
           z-index: 10;
+          pointer-events: auto;
         }
         .pyq-up-change-hint {
           font-size: 0.72rem;

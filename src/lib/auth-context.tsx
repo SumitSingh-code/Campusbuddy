@@ -6,6 +6,7 @@ import {
   useEffect,
   useState,
   useCallback,
+  useRef,
   type ReactNode,
 } from 'react'
 import { supabase } from './supabase'
@@ -73,6 +74,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [isLoading, setIsLoading] = useState(true)
   const [isProfileLoading, setIsProfileLoading] = useState(false)
   const [profileChecked, setProfileChecked] = useState(false)
+  // Id of the user whose profile is already loaded. Supabase emits SIGNED_IN every
+  // time the tab goes hidden -> visible (e.g. returning from the phone's file picker);
+  // we must not treat that as a fresh sign-in.
+  const loadedUserIdRef = useRef<string | null>(null)
+  useEffect(() => {
+    loadedUserIdRef.current = profile?.id ?? null
+  }, [profile?.id])
 
   // Fetch profile from backend or directly from Supabase DB
   const fetchProfile = useCallback(async (currentUser: User | null) => {
@@ -207,6 +215,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         if (!mounted) return
         if (event === 'SIGNED_IN' && session?.user) {
           setUser(session.user)
+          // Same user re-confirmed on tab refocus: don't re-run the blocking profile
+          // load, which unmounts the current page and wipes in-progress form state.
+          if (loadedUserIdRef.current === session.user.id) return
           await fetchProfile(session.user)
         } else if (event === 'SIGNED_OUT') {
           setUser(null)

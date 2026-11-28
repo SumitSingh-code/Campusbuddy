@@ -84,7 +84,9 @@ function AppShell({ children }: { children: React.ReactNode }) {
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [createOpen])
 
-  if (isLoading || isProfileLoading) return <div className="app-loading"><div className="spinner" /></div>
+  // Only block with a spinner when there is no profile yet; a background refresh must
+  // never unmount the page (that would wipe a picked file / half-filled form).
+  if ((isLoading || isProfileLoading) && !profile) return <div className="app-loading"><div className="spinner" /></div>
   if (!isLoggedIn || !isActive) return null
 
   return (
